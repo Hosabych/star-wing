@@ -1,6 +1,6 @@
 // Safe PWA Service Worker for Star Wing
 // Network-First (no-store) for HTML/navigation; NEVER intercepts Supabase, AdsGram, Telegram, or /api/*
-const CACHE_NAME = 'star-wing-static-v1';
+const CACHE_NAME = 'star-wing-static-v2';
 
 const BYPASS_HOSTS = [
   'supabase.co',

@@ -77,20 +77,66 @@ export class StarWingRenderer {
       }
     }
 
-    // Subtle distant planet silhouette
+    // Subtle distant planet silhouette + planetary ring
     const px = WORLD_W * (0.22 + (id % 2) * 0.56);
     const py = 160 + id * 45;
     const pr = 56 + (id % 3) * 14;
     const pGrad = ctx.createRadialGradient(px - pr * 0.3, py - pr * 0.3, pr * 0.15, px, py, pr);
-    pGrad.addColorStop(0, `rgba(${rA},${gA},${bA},0.22)`);
+    pGrad.addColorStop(0, `rgba(${rA},${gA},${bA},0.26)`);
     pGrad.addColorStop(1, 'rgba(10,12,20,0.02)');
     ctx.fillStyle = pGrad;
     ctx.beginPath();
     ctx.arc(px, py, pr, 0, Math.PI * 2);
     ctx.fill();
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(id % 2 === 0 ? -0.28 : 0.25);
+    ctx.strokeStyle = `rgba(${rB},${gB},${bB},0.20)`;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, pr * 1.65, pr * 0.34, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
 
     this.nebulaCache.set(id, off);
     return off;
+  }
+
+  getWingmanSprite() {
+    const key = 'wingman_pod';
+    if (this.spriteCache.has(key)) return this.spriteCache.get(key);
+    const size = 34;
+    const scale = 2;
+    const off = document.createElement('canvas');
+    off.width = size * scale;
+    off.height = size * scale;
+    const ctx = off.getContext('2d');
+    ctx.scale(scale, scale);
+    ctx.translate(size / 2, size / 2);
+
+    const g = ctx.createLinearGradient(-8, -10, 8, 10);
+    g.addColorStop(0, '#f8fafc');
+    g.addColorStop(0.5, '#38bdf8');
+    g.addColorStop(1, '#0284c7');
+    ctx.fillStyle = g;
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(0, -11);
+    ctx.lineTo(10, 5);
+    ctx.lineTo(6, 10);
+    ctx.lineTo(0, 6);
+    ctx.lineTo(-6, 10);
+    ctx.lineTo(-10, 5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fde047';
+    ctx.beginPath(); ctx.arc(0, -1, 2.4, 0, Math.PI * 2); ctx.fill();
+
+    const entry = { canvas: off, size };
+    this.spriteCache.set(key, entry);
+    return entry;
   }
 
   getPlayerSprite(shipId) {
@@ -269,40 +315,111 @@ export class StarWingRenderer {
       ctx.stroke();
       ctx.fillStyle = '#f97316';
       ctx.beginPath(); ctx.arc(0, 2, 6, 0, Math.PI * 2); ctx.fill();
+    } else if (type === 'bonus') {
+      // Golden Star Fever bonus target
+      const g = ctx.createRadialGradient(-3, -3, 2, 0, 0, 17);
+      g.addColorStop(0, '#fef9c3');
+      g.addColorStop(0.5, '#f5b93b');
+      g.addColorStop(1, '#b45309');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const a = -Math.PI / 2 + (i * Math.PI) / 5;
+        const r = i % 2 === 0 ? 16 : 8;
+        if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+        else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
     } else if (type === 'boss') {
       const bossPalettes = [
-        ['#94a3b8', '#334155', '#38bdf8'],
-        ['#d97706', '#78350f', '#fde047'],
-        ['#a855f7', '#4c1d95', '#f472b6'],
-        ['#ef4444', '#7f1d1d', '#fbbf24'],
+        ['#94a3b8', '#334155', '#38bdf8'], // 0: Dreadnought
+        ['#d97706', '#78350f', '#fde047'], // 1: Hive Mother
+        ['#a855f7', '#4c1d95', '#38bdf8'], // 2: Orion Prism Core
+        ['#ef4444', '#7f1d1d', '#fbbf24'], // 3: Crimson Leviathan
       ];
-      const [c1, c2, core] = bossPalettes[sectorIdx % bossPalettes.length];
+      const idx = sectorIdx % bossPalettes.length;
+      const [c1, c2, core] = bossPalettes[idx];
       const g = ctx.createLinearGradient(0, -40, 0, 40);
       g.addColorStop(0, c1);
       g.addColorStop(1, c2);
       ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.moveTo(0, 42);
-      ctx.lineTo(24, 28);
-      ctx.lineTo(52, 8);
-      ctx.lineTo(44, -22);
-      ctx.lineTo(20, -36);
-      ctx.lineTo(-20, -36);
-      ctx.lineTo(-44, -22);
-      ctx.lineTo(-52, 8);
-      ctx.lineTo(-24, 28);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
 
-      // Side cannons
-      ctx.fillStyle = '#1e293b';
-      ctx.fillRect(-38, 10, 10, 20);
-      ctx.fillRect(28, 10, 10, 20);
+      if (idx === 1) {
+        // Hive Mother: broad hexagonal brood carrier
+        ctx.beginPath();
+        ctx.moveTo(0, 38);
+        ctx.lineTo(36, 20);
+        ctx.lineTo(48, -6);
+        ctx.lineTo(28, -34);
+        ctx.lineTo(-28, -34);
+        ctx.lineTo(-48, -6);
+        ctx.lineTo(-36, 20);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Brood pods
+        ctx.fillStyle = '#fef08a';
+        [-26, 26].forEach((px) => {
+          ctx.beginPath(); ctx.arc(px, 6, 8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        });
+      } else if (idx === 2) {
+        // Orion Prism Core: diamond crystal cruiser
+        ctx.beginPath();
+        ctx.moveTo(0, 44);
+        ctx.lineTo(46, 0);
+        ctx.lineTo(24, -36);
+        ctx.lineTo(0, -42);
+        ctx.lineTo(-24, -36);
+        ctx.lineTo(-46, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(224,242,254,0.75)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.moveTo(-30, 0); ctx.lineTo(30, 0); ctx.moveTo(0, -28); ctx.lineTo(0, 30); ctx.stroke();
+      } else if (idx === 3) {
+        // Crimson Leviathan: spined horned dread-serpent
+        ctx.beginPath();
+        ctx.moveTo(0, 46);
+        ctx.lineTo(18, 22);
+        ctx.lineTo(54, 16);
+        ctx.lineTo(40, -14);
+        ctx.lineTo(50, -30);
+        ctx.lineTo(14, -34);
+        ctx.lineTo(0, -22);
+        ctx.lineTo(-14, -34);
+        ctx.lineTo(-50, -30);
+        ctx.lineTo(-40, -14);
+        ctx.lineTo(-54, 16);
+        ctx.lineTo(-18, 22);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        // Dreadnought: armored twin-turret battleship
+        ctx.beginPath();
+        ctx.moveTo(0, 42);
+        ctx.lineTo(24, 28);
+        ctx.lineTo(52, 8);
+        ctx.lineTo(44, -22);
+        ctx.lineTo(20, -36);
+        ctx.lineTo(-20, -36);
+        ctx.lineTo(-44, -22);
+        ctx.lineTo(-52, 8);
+        ctx.lineTo(-24, 28);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(-38, 10, 10, 22);
+        ctx.fillRect(28, 10, 10, 22);
+      }
 
-      // Glowing core
+      // Glowing central core
       ctx.fillStyle = core;
-      ctx.beginPath(); ctx.arc(0, 4, 13, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(0, 4, 12, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 2;
       ctx.stroke();
@@ -388,25 +505,31 @@ export class StarWingRenderer {
       ctx.restore();
     }
 
-    // 5. Boss laser/fan telegraphs (drawn clearly before firing!)
+    // 5. Boss laser/fan telegraphs (vertical & diagonal 0.9s beams before firing!)
     for (const e of game.enemies) {
       if (e.type !== 'boss' || !e.telegraph) continue;
       const tg = e.telegraph;
       const pct = Math.min(1, tg.t / tg.dur);
       ctx.save();
-      if (tg.kind === 'laser') {
-        const w = 18 + (1 - pct) * 18;
-        ctx.fillStyle = `rgba(239, 68, 68, ${(0.12 + pct * 0.24).toFixed(2)})`;
-        ctx.fillRect(e.x - w / 2, e.y + 24, w, WORLD_H - e.y);
-        ctx.strokeStyle = `rgba(254, 202, 202, ${(0.45 + pct * 0.5).toFixed(2)})`;
-        ctx.lineWidth = 2;
-        ctx.setLineDash([8, 6]);
-        ctx.beginPath();
-        ctx.moveTo(e.x, e.y + 24);
-        ctx.lineTo(e.x, WORLD_H);
-        ctx.stroke();
+      if (tg.kind === 'laser' || tg.kind === 'prism_beams') {
+        const angles = tg.kind === 'prism_beams' ? (e.phase2 ? [-0.36, 0, 0.36] : [-0.28, 0.28]) : [0];
+        for (const a of angles) {
+          ctx.save();
+          ctx.translate(e.x, e.y + 24);
+          ctx.rotate(a);
+          const w = 16 + (1 - pct) * 16;
+          ctx.fillStyle = `rgba(239, 68, 68, ${(0.12 + pct * 0.26).toFixed(2)})`;
+          ctx.fillRect(-w / 2, 0, w, WORLD_H);
+          ctx.strokeStyle = `rgba(254, 202, 202, ${(0.45 + pct * 0.5).toFixed(2)})`;
+          ctx.lineWidth = 2;
+          ctx.setLineDash([8, 6]);
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(0, WORLD_H);
+          ctx.stroke();
+          ctx.restore();
+        }
       } else {
-        // Fan salvo telegraph lines
         ctx.strokeStyle = `rgba(245, 185, 59, ${(0.3 + pct * 0.55).toFixed(2)})`;
         ctx.lineWidth = 2;
         ctx.setLineDash([6, 6]);
@@ -422,14 +545,16 @@ export class StarWingRenderer {
       ctx.restore();
     }
 
-    // 6. Active boss laser beams
+    // 6. Active boss laser beams (vertical or angled)
     for (const lb of game.bossLasers) {
       const k = Math.max(0, lb.life / lb.maxLife);
       ctx.save();
+      ctx.translate(lb.x, lb.y);
+      if (lb.angle) ctx.rotate(lb.angle);
       ctx.fillStyle = 'rgba(239, 68, 68, 0.78)';
-      ctx.fillRect(lb.x - lb.width / 2, lb.y, lb.width, WORLD_H - lb.y);
+      ctx.fillRect(-lb.width / 2, 0, lb.width, WORLD_H);
       ctx.fillStyle = 'rgba(255, 245, 220, 0.92)';
-      ctx.fillRect(lb.x - lb.width * 0.22 * k, lb.y, lb.width * 0.44 * k, WORLD_H - lb.y);
+      ctx.fillRect(-lb.width * 0.22 * k, 0, lb.width * 0.44 * k, WORLD_H);
       ctx.restore();
     }
 
@@ -456,6 +581,7 @@ export class StarWingRenderer {
           heal: ['#f43f5e', '+'],
           magnet: ['#f5b93b', '×2'],
           emp: ['#a855f7', 'E'],
+          wingman: ['#38bdf8', 'D+'],
         }[d.kind] || ['#f5b93b', '★'];
         const pulse = 1 + Math.sin(time * 9 + d.x) * 0.08;
         ctx.scale(pulse, pulse);
@@ -481,7 +607,17 @@ export class StarWingRenderer {
       ctx.save();
       ctx.translate(e.x, e.y);
       if (e.type === 'asteroid') ctx.rotate(e.rot || 0);
+      if (e.type === 'bonus') ctx.rotate(time * 2.5);
       ctx.drawImage(sp.canvas, -sp.size / 2, -sp.size / 2, sp.size, sp.size);
+
+      // Yellow-red pre-dive telegraph ring on scouts
+      if (e.state === 'dive_warn') {
+        ctx.strokeStyle = Math.floor(time * 20) % 2 === 0 ? '#f5b93b' : '#ef4444';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.arc(0, 0, e.radius + 5, 0, Math.PI * 2);
+        ctx.stroke();
+      }
 
       // ~60ms white hit flash
       if (e.hitFlash > 0) {
@@ -540,6 +676,31 @@ export class StarWingRenderer {
       ctx.restore();
     }
 
+    // 9b. Wingman escort drones flanking the player ship
+    if (game.wingmen > 0) {
+      const wSp = this.getWingmanSprite();
+      const offsets = game.wingmen >= 2 ? [-36, 36] : [-36];
+      for (let i = 0; i < offsets.length; i++) {
+        const wx = p.x + offsets[i];
+        const wy = p.y + 8 + Math.sin(time * 7 + i * 2) * 3;
+        ctx.save();
+        ctx.translate(wx, wy);
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillRect(-1.5, 9, 3, 6 + Math.sin(time * 28 + i) * 2);
+        ctx.drawImage(wSp.canvas, -wSp.size / 2, -wSp.size / 2, wSp.size, wSp.size);
+        ctx.restore();
+      }
+    }
+
+    // 9c. Overdrive golden canvas border aura (zero shadowBlur!)
+    if (game.overdriveTimer > 0) {
+      ctx.save();
+      ctx.strokeStyle = `rgba(245, 185, 59, ${(0.36 + Math.sin(time * 12) * 0.16).toFixed(2)})`;
+      ctx.lineWidth = 8;
+      ctx.strokeRect(4, 4, WORLD_W - 8, WORLD_H - 8);
+      ctx.restore();
+    }
+
     // 10. Player bullets & homing missiles
     for (const b of game.bullets) {
       ctx.save();
@@ -550,6 +711,11 @@ export class StarWingRenderer {
         ctx.fillRect(-2.5, -7, 5, 13);
         ctx.fillStyle = '#fef08a';
         ctx.fillRect(-1.5, 5, 3, 4);
+      } else if (b.overdrive) {
+        ctx.fillStyle = '#f5b93b';
+        ctx.fillRect(-3.4, -10, 6.8, 20);
+        ctx.fillStyle = '#fef9c3';
+        ctx.fillRect(-1.6, -9, 3.2, 18);
       } else if (b.kind === 'laser') {
         ctx.fillStyle = '#4ade80';
         ctx.fillRect(-2.2, -10, 4.4, 20);

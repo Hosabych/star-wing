@@ -104,6 +104,23 @@ class SoundEngine {
     if (!this.gate('click', 40)) return;
     this.play([0.14, 0.01, 640, 0.004, 0.02, 0.03, 1, 1.2, 6]);
   }
+
+  graze() {
+    if (!this.gate('graze', 55)) return;
+    this.play([0.16, 0.01, 1320, 0.002, 0.015, 0.03, 0, 1.1, 12, 0, 220, 0.01]);
+  }
+
+  overdrive() {
+    this.play([0.38, 0.02, 440, 0.03, 0.22, 0.34, 1, 1.6, 10, 0, 440, 0.07, 0.05]);
+  }
+
+  perfect() {
+    this.play([0.36, 0.02, 659, 0.02, 0.16, 0.28, 1, 1.5, 8, 0, 380, 0.06, 0.04]);
+  }
+
+  perk() {
+    this.play([0.28, 0.02, 587, 0.01, 0.09, 0.18, 1, 1.4, 8, 0, 290, 0.04]);
+  }
 }
 
 export const sound = new SoundEngine();

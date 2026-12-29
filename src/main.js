@@ -3,7 +3,7 @@ import confetti from 'canvas-confetti';
 import { telegram } from './telegram.js';
 import { sound } from './audio.js';
 import { getLang, setLang, t } from './i18n.js';
-import { SHIPS, UPGRADE_DEFS, CAMPAIGN_MAX_WAVES, getUpgradeCost, getShipById, getSectorForWave } from './data.js';
+import { SHIPS, UPGRADE_DEFS, PERK_DEFS, MEDAL_DEFS, CAMPAIGN_MAX_WAVES, getUpgradeCost, getShipById, getSectorForWave } from './data.js';
 import { StarWingGame } from './game.js';
 import { showRewardedAd, showInterstitialIfReady, isAdBusy } from './adsgram.js';
 import {
@@ -70,6 +70,10 @@ function defaultProgress() {
     adShipProgress: 0,
     dailyLastDay: '',
     dailyCompleted: 0,
+    medals: [],
+    totalGraze: 0,
+    bossesKilled: 0,
+    overdrivesTriggered: 0,
     updatedAt: 0,
   };
 }
@@ -91,6 +95,48 @@ let lastRunSummary = null;
 let doubledThisResult = false;
 let cloudSaveTimer = null;
 let toastTimer = null;
+let bannerTimer = null;
+let perkRerollUsed = false;
+let currentPerkChoices = [];
+
+function showStageBanner(text, kind = 'bonus') {
+  const el = $('stage-banner');
+  if (!el) return;
+  el.textContent = text;
+  el.classList.remove('hidden', 'boss');
+  if (kind === 'boss') el.classList.add('boss');
+  clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(() => el.classList.add('hidden'), 2200);
+}
+
+function awardMedal(medalId) {
+  if (!Array.isArray(progress.medals)) progress.medals = [];
+  if (progress.medals.includes(medalId)) return false;
+  const def = MEDAL_DEFS.find((m) => m.id === medalId);
+  if (!def) return false;
+  progress.medals.push(medalId);
+  progress.coins += def.reward;
+  const info = t(`medals.${medalId}`);
+  showToast(`🏅 ${t('medalUnlocked')}: ${info.name} (+${def.reward} 🪙)`);
+  fireConfetti(40);
+  persistProgress(true);
+  return true;
+}
+
+function handleMedalEvent(evt) {
+  if (evt === 'graze') {
+    progress.totalGraze = (progress.totalGraze || 0) + 1;
+    if (progress.totalGraze >= 100) awardMedal('graze_100');
+  } else if (evt === 'boss_kill') {
+    progress.bossesKilled = (progress.bossesKilled || 0) + 1;
+    if (progress.bossesKilled >= 3) awardMedal('boss_slayer_3');
+  } else if (evt === 'overdrive') {
+    progress.overdrivesTriggered = (progress.overdrivesTriggered || 0) + 1;
+    if (progress.overdrivesTriggered >= 5) awardMedal('overdrive_5');
+  } else {
+    awardMedal(evt);
+  }
+}
 
 function persistProgress(syncCloud = false) {
   progress.updatedAt = Date.now();
@@ -129,6 +175,8 @@ const game = new StarWingGame($('game-canvas'), {
   onPauseChange: (paused) => {
     $('modal-pause')?.classList.toggle('hidden', !paused);
   },
+  onBanner: (text, kind) => showStageBanner(text, kind),
+  onMedalEvent: (evt) => handleMedalEvent(evt),
   onRunEnd: (summary) => handleRunEnd(summary),
 });
 game.setMeta({ activeShipId: progress.activeShip, upgrades: progress.upgrades });
@@ -157,6 +205,13 @@ function renderHud(hud) {
   hpRow.innerHTML = pips;
 
   const isPlaying = hud.state === 'playing';
+  const odTrack = $('overdrive-track');
+  const odFill = $('overdrive-fill');
+  if (odTrack && odFill) {
+    odTrack.classList.toggle('hidden', !isPlaying);
+    odFill.style.width = `${Math.max(0, Math.min(100, hud.overdrive || 0))}%`;
+    odFill.classList.toggle('active', Boolean(hud.overdriveActive));
+  }
   $('btn-pause').classList.toggle('hidden', !isPlaying);
   $('combat-controls').classList.toggle('hidden', !isPlaying);
   $('btn-turbo-ingame').classList.toggle('hidden', !hud.showTurboIngame);
@@ -231,6 +286,10 @@ function applyTranslations() {
   $('lbl-hangar-title').textContent = t('hangarTitle');
   $('htab-ships').textContent = t('shipsTab');
   $('htab-upgrades').textContent = t('upgradesTab');
+  $('htab-medals').textContent = `${t('medalsTab')} (${(progress.medals || []).length}/${MEDAL_DEFS.length})`;
+  $('lbl-perk-title').textContent = t('perkTitle');
+  $('lbl-perk-sub').textContent = t('perkSub');
+  $('btn-perk-reroll').textContent = t('perkRerollAd');
   $('lbl-lb-title').textContent = t('lbTitle');
   $('lbl-settings-title').textContent = t('settingsTitle');
   $('lbl-sound-setting').textContent = t('soundSetting');
@@ -258,12 +317,14 @@ function handleRunEnd(summary) {
     if (summary.mode === 'campaign') {
       const nextUnlock = Math.min(CAMPAIGN_MAX_WAVES, summary.wave + 1);
       if (nextUnlock > progress.maxWave) progress.maxWave = nextUnlock;
-      if (summary.isBoss || summary.isCampaignEnd) celebrate = true;
+      if (summary.isCampaignEnd) awardMedal('all_sectors');
+      if (summary.isBoss || summary.isCampaignEnd || summary.isPerfectBonus) celebrate = true;
     } else if (summary.mode === 'endless') {
       if (summary.wave > (progress.endlessBestWave || 0)) {
         progress.endlessBestWave = summary.wave;
         celebrate = true;
       }
+      if (summary.wave >= 10) awardMedal('endless_10');
     } else if (summary.mode === 'daily') {
       const today = getUtcDayId();
       if (progress.dailyLastDay !== today) {
@@ -271,6 +332,7 @@ function handleRunEnd(summary) {
         progress.dailyCompleted = (progress.dailyCompleted || 0) + 1;
         celebrate = true;
       }
+      awardMedal('daily_hero');
     }
   }
 
@@ -360,6 +422,7 @@ function renderHangar() {
         if (progress.coins < sh.cost) { showToast(t('notEnoughCoins')); return; }
         progress.coins -= sh.cost;
         if (!progress.ships.includes(sh.id)) progress.ships.push(sh.id);
+        if (progress.ships.length >= SHIPS.length) awardMedal('ship_collector');
         progress.activeShip = sh.id;
         game.setMeta({ activeShipId: sh.id });
         fireConfetti(56);
@@ -384,6 +447,7 @@ function renderHangar() {
             progress.adShipProgress = Math.min(sh.adsNeed, (progress.adShipProgress || 0) + 1);
             if (progress.adShipProgress >= sh.adsNeed) {
               if (!progress.ships.includes(sh.id)) progress.ships.push(sh.id);
+              if (progress.ships.length >= SHIPS.length) awardMedal('ship_collector');
               progress.activeShip = sh.id;
               game.setMeta({ activeShipId: sh.id });
               fireConfetti(60);
@@ -440,6 +504,69 @@ function renderHangar() {
     row.appendChild(btn);
     upBox.appendChild(row);
   }
+
+  // 12 Pilot Medals list
+  const medalsBox = $('hangar-medals-list');
+  if (medalsBox) {
+    const ownedMedals = new Set(progress.medals || []);
+    $('htab-medals').textContent = `${t('medalsTab')} (${ownedMedals.size}/${MEDAL_DEFS.length})`;
+    medalsBox.innerHTML = '';
+    for (const def of MEDAL_DEFS) {
+      const unlocked = ownedMedals.has(def.id);
+      const info = t(`medals.${def.id}`);
+      const row = document.createElement('div');
+      row.className = `medal-item${unlocked ? ' unlocked' : ''}`;
+      row.innerHTML = `
+        <div class="hi-info">
+          <div class="hi-title">${info.name}</div>
+          <div class="hi-desc">${info.cond}</div>
+        </div>
+        <span class="medal-tag">${unlocked ? '✓' : `+${def.reward} 🪙`}</span>
+      `;
+      medalsBox.appendChild(row);
+    }
+  }
+}
+
+/* ================= Post-Boss Roguelike Perk Modal ================= */
+function rollThreePerks() {
+  const pool = [...PERK_DEFS].sort(() => Math.random() - 0.5);
+  return pool.slice(0, 3);
+}
+
+function openPerkModal() {
+  perkRerollUsed = false;
+  currentPerkChoices = rollThreePerks();
+  renderPerkModal();
+  $('modal-perks').classList.remove('hidden');
+}
+
+function renderPerkModal() {
+  const box = $('perk-cards-list');
+  box.innerHTML = '';
+  for (const p of currentPerkChoices) {
+    const info = t(`perks.${p.id}`);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'perk-card';
+    btn.innerHTML = `
+      <span class="perk-badge">${p.badge}</span>
+      <span class="perk-info">
+        <div class="perk-name">${info.name}</div>
+        <div class="perk-desc">${info.desc}</div>
+      </span>
+    `;
+    btn.addEventListener('click', () => {
+      sound.unlock();
+      game.applyPerk(p.id);
+      $('modal-perks').classList.add('hidden');
+      game.loadWave(game.wave + 1);
+    });
+    box.appendChild(btn);
+  }
+  const rerollBtn = $('btn-perk-reroll');
+  rerollBtn.disabled = perkRerollUsed;
+  rerollBtn.classList.toggle('hidden', perkRerollUsed);
 }
 
 /* ================= Leaderboard Modal ================= */
@@ -600,9 +727,29 @@ $('btn-result-next')?.addEventListener('click', async () => {
   });
   $('modal-result').classList.add('hidden');
   if (lastRunSummary?.victory && selectedMode !== 'daily' && !lastRunSummary.isCampaignEnd) {
-    game.loadWave(game.wave + 1);
+    if (lastRunSummary.isBoss) {
+      openPerkModal();
+    } else {
+      game.loadWave(game.wave + 1);
+    }
   } else {
     launchPlay({ turboStart: false });
+  }
+});
+
+$('btn-perk-reroll')?.addEventListener('click', async () => {
+  if (isAdBusy() || perkRerollUsed) return;
+  sound.unlock(); sound.click();
+  const btn = $('btn-perk-reroll');
+  btn.disabled = true;
+  try {
+    const res = await showRewardedAd();
+    if (!res.done) { showToast(t('adUnavailable')); btn.disabled = false; return; }
+    perkRerollUsed = true;
+    currentPerkChoices = rollThreePerks();
+    renderPerkModal();
+  } catch {
+    btn.disabled = false;
   }
 });
 
@@ -627,15 +774,28 @@ $('htab-ships')?.addEventListener('click', () => {
   sound.click();
   $('htab-ships').classList.add('active');
   $('htab-upgrades').classList.remove('active');
+  $('htab-medals').classList.remove('active');
   $('hangar-ships-list').classList.remove('hidden');
   $('hangar-upgrades-list').classList.add('hidden');
+  $('hangar-medals-list').classList.add('hidden');
 });
 $('htab-upgrades')?.addEventListener('click', () => {
   sound.click();
   $('htab-upgrades').classList.add('active');
   $('htab-ships').classList.remove('active');
+  $('htab-medals').classList.remove('active');
   $('hangar-upgrades-list').classList.remove('hidden');
   $('hangar-ships-list').classList.add('hidden');
+  $('hangar-medals-list').classList.add('hidden');
+});
+$('htab-medals')?.addEventListener('click', () => {
+  sound.click();
+  $('htab-medals').classList.add('active');
+  $('htab-ships').classList.remove('active');
+  $('htab-upgrades').classList.remove('active');
+  $('hangar-medals-list').classList.remove('hidden');
+  $('hangar-ships-list').classList.add('hidden');
+  $('hangar-upgrades-list').classList.add('hidden');
 });
 
 $('btn-leaderboard')?.addEventListener('click', () => { sound.unlock(); sound.click(); openLeaderboard(); });

@@ -158,6 +158,10 @@ export async function saveStarWingCloudState(progress) {
       adShipProgress: Math.max(0, Math.floor(Number(progress.adShipProgress) || 0)),
       dailyLastDay: String(progress.dailyLastDay || ''),
       dailyCompleted: Math.max(0, Math.floor(Number(progress.dailyCompleted) || 0)),
+      medals: Array.isArray(progress.medals) ? progress.medals.slice(0, 24) : [],
+      totalGraze: Math.max(0, Math.floor(Number(progress.totalGraze) || 0)),
+      bossesKilled: Math.max(0, Math.floor(Number(progress.bossesKilled) || 0)),
+      overdrivesTriggered: Math.max(0, Math.floor(Number(progress.overdrivesTriggered) || 0)),
       updatedAt: Date.now(),
     };
     const serialized = JSON.stringify(payload);
@@ -214,6 +218,10 @@ export function mergeCloudProgress(local, cloud) {
 
   const ships = Array.from(shipSet);
   const activeShip = ships.includes(local.activeShip) ? local.activeShip : (ships.includes(cloud.activeShip) ? cloud.activeShip : 'viper');
+  const medalSet = new Set([
+    ...(Array.isArray(local.medals) ? local.medals : []),
+    ...(Array.isArray(cloud.medals) ? cloud.medals : []),
+  ]);
 
   return {
     ...local,
@@ -227,6 +235,10 @@ export function mergeCloudProgress(local, cloud) {
     adShipProgress,
     dailyLastDay,
     dailyCompleted,
+    medals: Array.from(medalSet),
+    totalGraze: Math.max(Math.floor(Number(local.totalGraze) || 0), Math.floor(Number(cloud.totalGraze) || 0)),
+    bossesKilled: Math.max(Math.floor(Number(local.bossesKilled) || 0), Math.floor(Number(cloud.bossesKilled) || 0)),
+    overdrivesTriggered: Math.max(Math.floor(Number(local.overdrivesTriggered) || 0), Math.floor(Number(cloud.overdrivesTriggered) || 0)),
     updatedAt: Math.max(Number(local.updatedAt) || 0, Number(cloud.updatedAt) || 0),
   };
 }
