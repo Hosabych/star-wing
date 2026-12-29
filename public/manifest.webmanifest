@@ -1,0 +1,9 @@
+{
+  "name": "Star Wing",
+  "short_name": "Star Wing",
+  "description": "Vertical arcade space shooter in 3D Mini Games Hub",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#111318",
+  "theme_color": "#111318"
+}
