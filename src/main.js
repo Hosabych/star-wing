@@ -3,7 +3,21 @@ import confetti from 'canvas-confetti';
 import { telegram } from './telegram.js';
 import { sound } from './audio.js';
 import { getLang, setLang, t } from './i18n.js';
-import { SHIPS, UPGRADE_DEFS, PERK_DEFS, MEDAL_DEFS, CAMPAIGN_MAX_WAVES, getUpgradeCost, getShipById, getSectorForWave } from './data.js';
+import {
+  SHIPS,
+  UPGRADE_DEFS,
+  PERK_DEFS,
+  MEDAL_DEFS,
+  WEEKLY_MILESTONES,
+  CAMPAIGN_MAX_WAVES,
+  AD_UPGRADE_DAILY_CAP,
+  getUpgradeCost,
+  getAdStepsForUpgrade,
+  getShipById,
+  getSectorForWave,
+  getActiveWeeklyEvent,
+  getTimeUntilSundayReset,
+} from './data.js';
 import { StarWingGame } from './game.js';
 import { showRewardedAd, showInterstitialIfReady, isAdBusy } from './adsgram.js';
 import {
@@ -64,12 +78,20 @@ function defaultProgress() {
     endlessBestWave: 0,
     bestScore: 0,
     coins: 0,
-    upgrades: { damage: 0, firerate: 0, hull: 0, coins: 0 },
+    upgrades: { damage: 0, firerate: 0, hull: 0, coins: 0, crit: 0 },
     ships: ['viper'],
     activeShip: 'viper',
     adShipProgress: 0,
+    adShipTwinProgress: 0,
+    adUpgradeProgress: {},
+    adUpgradeDay: '',
+    adUpgradeDailyUsed: 0,
     dailyLastDay: '',
     dailyCompleted: 0,
+    weeklyEventId: '',
+    weeklyEventKills: 0,
+    weeklyEventBestWave: 0,
+    weeklyEventClaims: [],
     medals: [],
     totalGraze: 0,
     bossesKilled: 0,
@@ -234,7 +256,33 @@ function renderHud(hud) {
   }
 }
 
+function syncWeeklyEventRollover() {
+  const active = getActiveWeeklyEvent();
+  if (progress.weeklyEventId !== active.weekId) {
+    progress.weeklyEventId = active.weekId;
+    progress.weeklyEventKills = 0;
+    progress.weeklyEventBestWave = 0;
+    progress.weeklyEventClaims = [];
+  }
+  return active;
+}
+
+function getTodayAdUpgradeUsed() {
+  const today = getUtcDayId();
+  if (progress.adUpgradeDay !== today) {
+    progress.adUpgradeDay = today;
+    progress.adUpgradeDailyUsed = 0;
+  }
+  return Math.max(0, Math.floor(Number(progress.adUpgradeDailyUsed) || 0));
+}
+
 function renderMenu() {
+  const ev = syncWeeklyEventRollover();
+  const evInfo = t(`events.${ev.id}`);
+  $('lbl-ev-banner-tag').textContent = `${ev.ico} ${t('eventBannerTag')}`;
+  $('menu-ev-name').textContent = evInfo.name;
+  $('menu-ev-timer').textContent = getTimeUntilSundayReset();
+
   const sector = getSectorForWave(selectedMode === 'campaign' ? progress.maxWave : 1);
   const sectorNames = t('sectors');
   $('menu-sector-badge').textContent = `${t('sector')} ${sector.id + 1} · ${sectorNames[sector.id] || ''}`;
@@ -290,6 +338,8 @@ function applyTranslations() {
   $('lbl-perk-title').textContent = t('perkTitle');
   $('lbl-perk-sub').textContent = t('perkSub');
   $('btn-perk-reroll').textContent = t('perkRerollAd');
+  $('btn-event-play').textContent = t('eventPlayBtn');
+  $('btn-event-boost-ad').textContent = t('eventBoostAdBtn');
   $('lbl-lb-title').textContent = t('lbTitle');
   $('lbl-settings-title').textContent = t('settingsTitle');
   $('lbl-sound-setting').textContent = t('soundSetting');
@@ -313,7 +363,15 @@ function handleRunEnd(summary) {
     celebrate = true;
   }
 
-  if (summary.victory) {
+  if (summary.mode === 'event') {
+    syncWeeklyEventRollover();
+    progress.weeklyEventKills = (progress.weeklyEventKills || 0) + Math.max(0, Math.floor(Number(summary.kills) || 0));
+    const clearedW = summary.victory ? summary.wave : Math.max(0, summary.wave - 1);
+    if (clearedW > (progress.weeklyEventBestWave || 0)) {
+      progress.weeklyEventBestWave = clearedW;
+    }
+    if (summary.victory && summary.isBoss) celebrate = true;
+  } else if (summary.victory) {
     if (summary.mode === 'campaign') {
       const nextUnlock = Math.min(CAMPAIGN_MAX_WAVES, summary.wave + 1);
       if (nextUnlock > progress.maxWave) progress.maxWave = nextUnlock;
@@ -365,15 +423,18 @@ function handleRunEnd(summary) {
   $('modal-result').classList.remove('hidden');
 }
 
-function launchPlay({ turboStart = false } = {}) {
+function launchPlay({ turboStart = false, modeOverride = null, eventBoost = false } = {}) {
   $('overlay-menu').classList.add('hidden');
   $('modal-result').classList.add('hidden');
   $('modal-pause').classList.add('hidden');
+  $('modal-event').classList.add('hidden');
   logHubPlayOncePerDay();
-  const startWave = selectedMode === 'campaign' ? Math.min(progress.maxWave, CAMPAIGN_MAX_WAVES) : 1;
+  const mode = modeOverride || selectedMode;
+  const ev = mode === 'event' ? syncWeeklyEventRollover() : null;
+  const startWave = mode === 'campaign' ? Math.min(progress.maxWave, CAMPAIGN_MAX_WAVES) : 1;
   game.setMeta({ activeShipId: progress.activeShip, upgrades: progress.upgrades });
-  game.setMode(selectedMode);
-  game.startRun(startWave, { turboStart });
+  game.setMode(mode, ev ? ev.id : '');
+  game.startRun(startWave, { turboStart, eventBoost });
 }
 
 /* ================= Hangar Modal ================= */
@@ -433,10 +494,11 @@ function renderHangar() {
       acts.appendChild(buyBtn);
 
       if (sh.adsNeed > 0) {
+        const progKey = sh.id === 'twinfang' ? 'adShipTwinProgress' : 'adShipProgress';
         const adBtn = document.createElement('button');
         adBtn.type = 'button';
         adBtn.className = 'mini-cta ad';
-        adBtn.textContent = `${t('unlockAd')} ${progress.adShipProgress || 0}/${sh.adsNeed}`;
+        adBtn.textContent = `${t('unlockAd')} ${progress[progKey] || 0}/${sh.adsNeed}`;
         adBtn.addEventListener('click', async () => {
           if (isAdBusy()) return;
           sound.unlock(); sound.click();
@@ -444,8 +506,8 @@ function renderHangar() {
           try {
             const res = await showRewardedAd();
             if (!res.done) { showToast(t('adUnavailable')); return; }
-            progress.adShipProgress = Math.min(sh.adsNeed, (progress.adShipProgress || 0) + 1);
-            if (progress.adShipProgress >= sh.adsNeed) {
+            progress[progKey] = Math.min(sh.adsNeed, (progress[progKey] || 0) + 1);
+            if (progress[progKey] >= sh.adsNeed) {
               if (!progress.ships.includes(sh.id)) progress.ships.push(sh.id);
               if (progress.ships.length >= SHIPS.length) awardMedal('ship_collector');
               progress.activeShip = sh.id;
@@ -468,13 +530,19 @@ function renderHangar() {
     shipsBox.appendChild(row);
   }
 
-  // Upgrades list
+  // Upgrades list (5 upgrades: Gold OR AD · X/Y with daily cap 6/day)
+  const usedToday = getTodayAdUpgradeUsed();
+  const adCapEl = $('hangar-ad-cap');
+  if (adCapEl) adCapEl.textContent = t('hangarAdDaily')(usedToday, AD_UPGRADE_DAILY_CAP);
+
   const upBox = $('hangar-upgrades-list');
   upBox.innerHTML = '';
   for (const def of UPGRADE_DEFS) {
     const lv = Math.floor(Number(progress.upgrades[def.id]) || 0);
     const isMax = lv >= def.maxLv;
     const cost = getUpgradeCost(def, lv);
+    const stepsNeed = getAdStepsForUpgrade(lv);
+    const stepsCur = Math.min(stepsNeed - 1, Math.floor(Number(progress.adUpgradeProgress?.[def.id]) || 0));
     const info = t(`upgrades.${def.id}`);
     const row = document.createElement('div');
     row.className = 'hangar-item';
@@ -484,24 +552,69 @@ function renderHangar() {
         <div class="hi-desc">${info.desc}</div>
       </div>
     `;
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = `mini-cta${!isMax ? ' gold' : ''}`;
-    btn.textContent = isMax ? t('maxed') : `${cost} 🪙`;
-    btn.disabled = isMax;
-    btn.addEventListener('click', () => {
+    const acts = document.createElement('div');
+    acts.className = 'hi-actions-row';
+
+    const goldBtn = document.createElement('button');
+    goldBtn.type = 'button';
+    goldBtn.className = `mini-cta${!isMax ? ' gold' : ''}`;
+    goldBtn.textContent = isMax ? t('maxed') : `🪙 ${cost}`;
+    goldBtn.disabled = isMax;
+    goldBtn.addEventListener('click', () => {
       sound.unlock(); sound.click();
       if (isMax) return;
       if (progress.coins < cost) { showToast(t('notEnoughCoins')); return; }
       progress.coins -= cost;
       progress.upgrades[def.id] = lv + 1;
+      if (progress.adUpgradeProgress) progress.adUpgradeProgress[def.id] = 0;
       game.setMeta({ upgrades: progress.upgrades });
       sound.pickup();
       persistProgress(true);
       renderHangar();
       renderMenu();
     });
-    row.appendChild(btn);
+    acts.appendChild(goldBtn);
+
+    if (!isMax) {
+      const adBtn = document.createElement('button');
+      adBtn.type = 'button';
+      adBtn.className = 'mini-cta ad';
+      adBtn.textContent = `AD · ${stepsCur}/${stepsNeed}`;
+      adBtn.disabled = usedToday >= AD_UPGRADE_DAILY_CAP;
+      adBtn.addEventListener('click', async () => {
+        if (isAdBusy()) return;
+        if (getTodayAdUpgradeUsed() >= AD_UPGRADE_DAILY_CAP) {
+          showToast(t('hangarAdLimitReached'));
+          return;
+        }
+        sound.unlock(); sound.click();
+        adBtn.disabled = true;
+        try {
+          const res = await showRewardedAd();
+          if (!res.done) { showToast(t('adUnavailable')); return; }
+          progress.adUpgradeDay = getUtcDayId();
+          progress.adUpgradeDailyUsed = getTodayAdUpgradeUsed() + 1;
+          if (!progress.adUpgradeProgress || typeof progress.adUpgradeProgress !== 'object') progress.adUpgradeProgress = {};
+          const nextCur = (Math.floor(Number(progress.adUpgradeProgress[def.id]) || 0)) + 1;
+          if (nextCur >= stepsNeed) {
+            progress.adUpgradeProgress[def.id] = 0;
+            progress.upgrades[def.id] = lv + 1;
+            game.setMeta({ upgrades: progress.upgrades });
+            sound.pickup();
+          } else {
+            progress.adUpgradeProgress[def.id] = nextCur;
+          }
+          persistProgress(true);
+          renderHangar();
+          renderMenu();
+        } finally {
+          adBtn.disabled = getTodayAdUpgradeUsed() >= AD_UPGRADE_DAILY_CAP;
+        }
+      });
+      acts.appendChild(adBtn);
+    }
+
+    row.appendChild(acts);
     upBox.appendChild(row);
   }
 
@@ -569,6 +682,91 @@ function renderPerkModal() {
   rerollBtn.classList.toggle('hidden', perkRerollUsed);
 }
 
+function openWeeklyEventModal() {
+  const ev = syncWeeklyEventRollover();
+  const evInfo = t(`events.${ev.id}`);
+  $('ev-modal-week').textContent = `${ev.ico} ${ev.weekId}`;
+  $('ev-modal-title').textContent = evInfo.name;
+  $('ev-modal-desc').textContent = evInfo.desc;
+  $('ev-modal-stats').textContent = t('eventStats')(progress.weeklyEventKills || 0, progress.weeklyEventBestWave || 0);
+  $('ev-modal-timer').textContent = t('eventResetIn')(getTimeUntilSundayReset());
+
+  const list = $('ev-milestones-list');
+  list.innerHTML = '';
+  const claimedSet = new Set(progress.weeklyEventClaims || []);
+  for (const ms of WEEKLY_MILESTONES) {
+    const reached = (progress.weeklyEventKills || 0) >= ms.kills || (progress.weeklyEventBestWave || 0) >= ms.wave;
+    const claimed = claimedSet.has(ms.id);
+    const row = document.createElement('div');
+    row.className = `milestone-row${claimed ? ' claimed' : reached ? ' ready' : ''}`;
+    row.innerHTML = `
+      <div class="hi-info">
+        <div class="hi-title">+${ms.reward} 🪙</div>
+        <div class="hi-desc">${t('eventMilestoneCond')(ms.kills, ms.wave)}</div>
+      </div>
+    `;
+    const btns = document.createElement('div');
+    btns.className = 'ms-btns';
+    if (claimed) {
+      const done = document.createElement('span');
+      done.className = 'medal-tag';
+      done.textContent = t('eventClaimed');
+      btns.appendChild(done);
+    } else if (reached) {
+      const cBtn = document.createElement('button');
+      cBtn.type = 'button';
+      cBtn.className = 'mini-cta gold';
+      cBtn.textContent = t('eventClaim');
+      cBtn.addEventListener('click', () => {
+        sound.unlock(); sound.pickup();
+        if (!Array.isArray(progress.weeklyEventClaims)) progress.weeklyEventClaims = [];
+        if (progress.weeklyEventClaims.includes(ms.id)) return;
+        progress.weeklyEventClaims.push(ms.id);
+        progress.coins += ms.reward;
+        fireConfetti(48);
+        persistProgress(true);
+        openWeeklyEventModal();
+        renderMenu();
+      });
+      btns.appendChild(cBtn);
+
+      const x2Btn = document.createElement('button');
+      x2Btn.type = 'button';
+      x2Btn.className = 'mini-cta ad';
+      x2Btn.textContent = t('eventClaimX2');
+      x2Btn.addEventListener('click', async () => {
+        if (isAdBusy()) return;
+        sound.unlock(); sound.click();
+        x2Btn.disabled = true;
+        try {
+          const res = await showRewardedAd();
+          if (!res.done) { showToast(t('adUnavailable')); return; }
+          if (!Array.isArray(progress.weeklyEventClaims)) progress.weeklyEventClaims = [];
+          if (progress.weeklyEventClaims.includes(ms.id)) return;
+          progress.weeklyEventClaims.push(ms.id);
+          progress.coins += ms.reward * 2;
+          fireConfetti(60);
+          sound.coin();
+          persistProgress(true);
+          openWeeklyEventModal();
+          renderMenu();
+        } finally {
+          x2Btn.disabled = false;
+        }
+      });
+      btns.appendChild(x2Btn);
+    } else {
+      const lock = document.createElement('span');
+      lock.className = 'medal-tag';
+      lock.textContent = `${Math.min(progress.weeklyEventKills || 0, ms.kills)}/${ms.kills}`;
+      btns.appendChild(lock);
+    }
+    row.appendChild(btns);
+    list.appendChild(row);
+  }
+  $('modal-event').classList.remove('hidden');
+}
+
 /* ================= Leaderboard Modal ================= */
 async function openLeaderboard() {
   $('modal-leaderboard').classList.remove('hidden');
@@ -617,6 +815,32 @@ $('mode-switch')?.addEventListener('click', (e) => {
 $('btn-play')?.addEventListener('click', () => {
   sound.unlock(); sound.click();
   launchPlay({ turboStart: false });
+});
+
+$('btn-weekly-event')?.addEventListener('click', () => {
+  sound.unlock(); sound.click();
+  openWeeklyEventModal();
+});
+$('btn-event-close')?.addEventListener('click', () => {
+  sound.click();
+  $('modal-event').classList.add('hidden');
+});
+$('btn-event-play')?.addEventListener('click', () => {
+  sound.unlock(); sound.click();
+  launchPlay({ turboStart: false, modeOverride: 'event', eventBoost: false });
+});
+$('btn-event-boost-ad')?.addEventListener('click', async () => {
+  if (isAdBusy()) return;
+  sound.unlock(); sound.click();
+  const btn = $('btn-event-boost-ad');
+  btn.disabled = true;
+  try {
+    const res = await showRewardedAd();
+    if (!res.done) { showToast(t('adUnavailable')); return; }
+    launchPlay({ turboStart: false, modeOverride: 'event', eventBoost: true });
+  } finally {
+    btn.disabled = false;
+  }
 });
 
 $('btn-turbo-menu')?.addEventListener('click', async () => {
@@ -776,7 +1000,7 @@ $('htab-ships')?.addEventListener('click', () => {
   $('htab-upgrades').classList.remove('active');
   $('htab-medals').classList.remove('active');
   $('hangar-ships-list').classList.remove('hidden');
-  $('hangar-upgrades-list').classList.add('hidden');
+  $('hangar-upgrades-wrap').classList.add('hidden');
   $('hangar-medals-list').classList.add('hidden');
 });
 $('htab-upgrades')?.addEventListener('click', () => {
@@ -784,7 +1008,7 @@ $('htab-upgrades')?.addEventListener('click', () => {
   $('htab-upgrades').classList.add('active');
   $('htab-ships').classList.remove('active');
   $('htab-medals').classList.remove('active');
-  $('hangar-upgrades-list').classList.remove('hidden');
+  $('hangar-upgrades-wrap').classList.remove('hidden');
   $('hangar-ships-list').classList.add('hidden');
   $('hangar-medals-list').classList.add('hidden');
 });
@@ -795,7 +1019,7 @@ $('htab-medals')?.addEventListener('click', () => {
   $('htab-upgrades').classList.remove('active');
   $('hangar-medals-list').classList.remove('hidden');
   $('hangar-ships-list').classList.add('hidden');
-  $('hangar-upgrades-list').classList.add('hidden');
+  $('hangar-upgrades-wrap').classList.add('hidden');
 });
 
 $('btn-leaderboard')?.addEventListener('click', () => { sound.unlock(); sound.click(); openLeaderboard(); });
@@ -820,7 +1044,7 @@ $('btn-invite')?.addEventListener('click', () => {
 });
 
 // Close modals on backdrop click
-['modal-hangar', 'modal-leaderboard', 'modal-settings'].forEach((id) => {
+['modal-hangar', 'modal-leaderboard', 'modal-settings', 'modal-event'].forEach((id) => {
   $(id)?.addEventListener('click', (e) => {
     if (e.target === $(id)) $(id).classList.add('hidden');
   });

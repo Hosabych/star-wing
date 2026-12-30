@@ -484,13 +484,15 @@ export class StarWingRenderer {
     }
     ctx.globalAlpha = 1;
 
-    // 3. Subtle player rail track guide
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
-    ctx.lineWidth = 2;
+    // 3. Subtle upper combat boundary cue (below boss spawn zone)
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.04)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([6, 10]);
     ctx.beginPath();
-    ctx.moveTo(22, game.player.y + 12);
-    ctx.lineTo(WORLD_W - 22, game.player.y + 12);
+    ctx.moveTo(16, 152);
+    ctx.lineTo(WORLD_W - 16, 152);
     ctx.stroke();
+    ctx.setLineDash([]);
 
     // 4. EMP shockwave rings
     for (const r of game.rings) {
@@ -648,17 +650,18 @@ export class StarWingRenderer {
       ctx.translate(p.x, p.y);
       ctx.rotate(Math.max(-0.18, Math.min(0.18, p.bank || 0)));
 
-      // Pulsing twin thruster flames
-      const flameH = 10 + Math.sin(time * 34) * 4;
-      ctx.fillStyle = '#f59e0b';
+      // Dynamic twin thruster flames (longer when accelerating up ↑, shorter when braking down ↓)
+      const thrustBias = Math.max(-0.55, Math.min(0.85, p.thrustY || 0));
+      const flameH = Math.max(4, (11 + thrustBias * 9) + Math.sin(time * 34) * 3.5);
+      ctx.fillStyle = thrustBias > 0.25 ? '#38bdf8' : '#f59e0b';
       ctx.beginPath();
       ctx.moveTo(-8, 15); ctx.lineTo(-4, 15); ctx.lineTo(-6, 15 + flameH); ctx.closePath();
       ctx.moveTo(4, 15); ctx.lineTo(8, 15); ctx.lineTo(6, 15 + flameH); ctx.closePath();
       ctx.fill();
-      ctx.fillStyle = '#fef08a';
+      ctx.fillStyle = thrustBias > 0.25 ? '#e0f2fe' : '#fef08a';
       ctx.beginPath();
-      ctx.moveTo(-7, 15); ctx.lineTo(-5, 15); ctx.lineTo(-6, 15 + flameH * 0.6); ctx.closePath();
-      ctx.moveTo(5, 15); ctx.lineTo(7, 15); ctx.lineTo(6, 15 + flameH * 0.6); ctx.closePath();
+      ctx.moveTo(-7, 15); ctx.lineTo(-5, 15); ctx.lineTo(-6, 15 + flameH * 0.62); ctx.closePath();
+      ctx.moveTo(5, 15); ctx.lineTo(7, 15); ctx.lineTo(6, 15 + flameH * 0.62); ctx.closePath();
       ctx.fill();
 
       ctx.drawImage(pSprite.canvas, -pSprite.size / 2, -pSprite.size / 2, pSprite.size, pSprite.size);

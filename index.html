@@ -111,6 +111,13 @@
         </div>
 
         <button id="btn-play" class="btn-primary" type="button">В бій</button>
+        <button id="btn-weekly-event" class="event-banner-btn" type="button">
+          <div class="ev-b-left">
+            <span class="ev-b-tag" id="lbl-ev-banner-tag">Тижневий івент</span>
+            <span class="ev-b-name" id="menu-ev-name">Рой Пікірувальників</span>
+          </div>
+          <span class="ev-b-timer" id="menu-ev-timer">3d 12h</span>
+        </button>
         <button id="btn-turbo-menu" class="btn-ad" type="button">
           <svg class="ui-ico-sm" viewBox="0 0 24 24" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
           <span id="lbl-turbo-menu">Турбо-старт (AD): Зброя Рів.2 + Щит</span>
@@ -172,6 +179,31 @@
       </div>
     </div>
 
+    <!-- Weekly Event Modal -->
+    <div id="modal-event" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <div class="modal-head">
+          <div>
+            <div class="ev-modal-tag" id="ev-modal-week">2026-W53</div>
+            <h2 id="ev-modal-title">Рой Пікірувальників</h2>
+          </div>
+          <button id="btn-event-close" class="modal-x" type="button" aria-label="Закрити">
+            <svg class="ui-ico-sm" viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+        <p class="ev-modal-desc" id="ev-modal-desc"></p>
+        <div class="ev-meta-row">
+          <span id="ev-modal-stats">Знищено: 0 · Краща хвиля: 0</span>
+          <span id="ev-modal-timer" class="ev-b-timer"></span>
+        </div>
+        <div id="ev-milestones-list" class="event-milestones"></div>
+        <div class="modal-stack">
+          <button id="btn-event-play" class="btn-primary" type="button">Старт івенту</button>
+          <button id="btn-event-boost-ad" class="btn-ad" type="button">⚡ +1 Щит і Дрон на спробу (AD)</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Hangar Modal (Ships + Upgrades + Medals) -->
     <div id="modal-hangar" class="modal-backdrop hidden">
       <div class="modal-card">
@@ -190,7 +222,10 @@
           <button id="htab-medals" class="subtab" type="button">Медалі</button>
         </div>
         <div id="hangar-ships-list" class="hangar-list"></div>
-        <div id="hangar-upgrades-list" class="hangar-list hidden"></div>
+        <div id="hangar-upgrades-wrap" class="hangar-list hidden">
+          <div id="hangar-ad-cap" class="hangar-ad-cap">AD-прокачка сьогодні: 0/6</div>
+          <div id="hangar-upgrades-list" class="hangar-list"></div>
+        </div>
         <div id="hangar-medals-list" class="hangar-list hidden"></div>
       </div>
     </div>

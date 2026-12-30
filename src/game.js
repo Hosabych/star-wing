@@ -4,7 +4,10 @@ import {
   WORLD_W,
   WORLD_H,
   PLAYER_Y,
+  PLAYER_MIN_Y,
+  PLAYER_MAX_Y,
   CAMPAIGN_MAX_WAVES,
+  BONUS_PERFECT_COINS,
   SECTORS,
   getShipById,
   buildWavePlan,
@@ -15,6 +18,7 @@ import { telegram } from './telegram.js';
 import { t } from './i18n.js';
 
 const MAX_PARTICLES = 90;
+const MAX_ENEMY_BULLETS = 90;
 
 export class StarWingGame {
   constructor(canvas, callbacks) {
@@ -29,14 +33,16 @@ export class StarWingGame {
     this.offsetY = 0;
 
     this.state = 'menu'; // 'menu' | 'playing' | 'paused' | 'victory' | 'defeat'
-    this.mode = 'campaign'; // 'campaign' | 'endless' | 'daily'
+    this.mode = 'campaign'; // 'campaign' | 'endless' | 'daily' | 'event'
+    this.activeEventId = '';
     this.activeShipId = 'viper';
-    this.upgrades = { damage: 0, firerate: 0, hull: 0, coins: 0 };
+    this.upgrades = { damage: 0, firerate: 0, hull: 0, coins: 0, crit: 0 };
 
     this.wave = 1;
     this.sector = SECTORS[0];
     this.score = 0;
     this.runCoins = 0;
+    this.runKills = 0;
     this.combo = 0;
     this.maxComboThisRun = 0;
     this.comboTimer = 0;
@@ -62,6 +68,8 @@ export class StarWingGame {
       x: WORLD_W / 2,
       y: PLAYER_Y,
       targetX: WORLD_W / 2,
+      targetY: PLAYER_Y,
+      thrustY: 0,
       r: 10, // fair smaller hitbox than visual wings
       hp: 2,
       maxHp: 2,
@@ -92,9 +100,10 @@ export class StarWingGame {
     this.shakeDuration = 0.2;
     this.shakeMag = 0;
 
-    this.keys = { left: false, right: false };
+    this.keys = { left: false, right: false, up: false, down: false };
     this.pointerActive = false;
     this.pointerLastX = 0;
+    this.pointerLastY = 0;
 
     this.time = 0;
     this.lastTs = performance.now();
@@ -109,10 +118,11 @@ export class StarWingGame {
     if (upgrades) this.upgrades = { ...this.upgrades, ...upgrades };
   }
 
-  setMode(mode) {
+  setMode(mode, eventId = '') {
     this.mode = mode;
+    this.activeEventId = mode === 'event' ? eventId : '';
     if (this.state === 'menu') {
-      const plan = buildWavePlan(1, mode, this.cb.getDayId());
+      const plan = buildWavePlan(1, mode, this.cb.getDayId(), this.activeEventId);
       this.sector = plan.sector;
     }
   }
@@ -137,6 +147,8 @@ export class StarWingGame {
     window.addEventListener('keydown', (e) => {
       if (e.code === 'ArrowLeft' || e.code === 'KeyA') this.keys.left = true;
       if (e.code === 'ArrowRight' || e.code === 'KeyD') this.keys.right = true;
+      if (e.code === 'ArrowUp' || e.code === 'KeyW') this.keys.up = true;
+      if (e.code === 'ArrowDown' || e.code === 'KeyS') this.keys.down = true;
       if ((e.code === 'Space' || e.code === 'KeyE') && this.state === 'playing') {
         e.preventDefault();
         this.triggerEmp();
@@ -148,30 +160,41 @@ export class StarWingGame {
     window.addEventListener('keyup', (e) => {
       if (e.code === 'ArrowLeft' || e.code === 'KeyA') this.keys.left = false;
       if (e.code === 'ArrowRight' || e.code === 'KeyD') this.keys.right = false;
+      if (e.code === 'ArrowUp' || e.code === 'KeyW') this.keys.up = false;
+      if (e.code === 'ArrowDown' || e.code === 'KeyS') this.keys.down = false;
     });
 
-    const getCanvasX = (clientX) => {
+    const getCanvasPos = (clientX, clientY) => {
       const rect = this.canvas.getBoundingClientRect();
-      return (clientX - rect.left - this.offsetX) / Math.max(0.01, this.scale);
+      const s = Math.max(0.01, this.scale);
+      return {
+        x: (clientX - rect.left - this.offsetX) / s,
+        y: (clientY - rect.top - this.offsetY) / s,
+      };
     };
 
-    const onDown = (clientX) => {
+    const onDown = (clientX, clientY) => {
       sound.unlock();
       if (this.state !== 'playing') return;
       this.pointerActive = true;
-      this.pointerLastX = getCanvasX(clientX);
+      const pt = getCanvasPos(clientX, clientY);
+      this.pointerLastX = pt.x;
+      this.pointerLastY = pt.y;
     };
-    const onMove = (clientX) => {
+    const onMove = (clientX, clientY) => {
       if (!this.pointerActive || this.state !== 'playing') return;
-      const nx = getCanvasX(clientX);
-      const dx = nx - this.pointerLastX;
-      this.pointerLastX = nx;
-      this.player.targetX = Math.max(24, Math.min(WORLD_W - 24, this.player.targetX + dx * 1.12));
+      const pt = getCanvasPos(clientX, clientY);
+      const dx = pt.x - this.pointerLastX;
+      const dy = pt.y - this.pointerLastY;
+      this.pointerLastX = pt.x;
+      this.pointerLastY = pt.y;
+      this.player.targetX = Math.max(26, Math.min(WORLD_W - 26, this.player.targetX + dx * 1.1));
+      this.player.targetY = Math.max(PLAYER_MIN_Y, Math.min(PLAYER_MAX_Y, this.player.targetY + dy * 1.1));
     };
     const onUp = () => { this.pointerActive = false; };
 
-    this.canvas.addEventListener('pointerdown', (e) => onDown(e.clientX));
-    window.addEventListener('pointermove', (e) => onMove(e.clientX));
+    this.canvas.addEventListener('pointerdown', (e) => onDown(e.clientX, e.clientY));
+    window.addEventListener('pointermove', (e) => onMove(e.clientX, e.clientY));
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
 
@@ -182,15 +205,16 @@ export class StarWingGame {
     });
   }
 
-  startRun(startWave = 1, { turboStart = false } = {}) {
+  startRun(startWave = 1, { turboStart = false, eventBoost = false } = {}) {
     sound.unlock();
     this.wave = Math.max(1, startWave);
     this.score = 0;
     this.runCoins = 0;
+    this.runKills = 0;
     this.combo = 0;
     this.maxComboThisRun = 0;
     this.comboTimer = 0;
-    this.wingmen = 0;
+    this.wingmen = eventBoost ? 1 : 0;
     this.overdrive = 0;
     this.overdriveTimer = 0;
     this.runGraze = 0;
@@ -203,11 +227,14 @@ export class StarWingGame {
     const ship = getShipById(this.activeShipId);
     const hullBonus = Math.floor(Number(this.upgrades.hull) || 0);
     this.player.maxHp = ship.baseHp + Math.floor((hullBonus + 1) / 2);
-    this.player.maxShield = ship.baseShield + Math.floor(hullBonus / 2);
+    this.player.maxShield = ship.baseShield + Math.floor(hullBonus / 2) + (eventBoost ? 1 : 0);
     this.player.hp = this.player.maxHp;
     this.player.shield = this.player.maxShield;
     this.player.x = WORLD_W / 2;
+    this.player.y = PLAYER_Y;
     this.player.targetX = WORLD_W / 2;
+    this.player.targetY = PLAYER_Y;
+    this.player.thrustY = 0;
     this.player.invuln = 1.0;
     this.player.weaponType = ship.weaponStyle;
     this.player.weaponLv = 1;
@@ -219,7 +246,7 @@ export class StarWingGame {
 
   loadWave(waveNum, { turboStart = false } = {}) {
     this.wave = waveNum;
-    this.wavePlan = buildWavePlan(waveNum, this.mode, this.cb.getDayId());
+    this.wavePlan = buildWavePlan(waveNum, this.mode, this.cb.getDayId(), this.activeEventId);
     this.sector = this.wavePlan.sector;
     this.pendingSpawns = this.wavePlan.spawns.map((s) => ({ ...s }));
     this.enemies = [];
@@ -438,11 +465,22 @@ export class StarWingGame {
     };
   }
 
+  pushEnemyBullet(x, y, vx, vy, r = 4.2) {
+    if (this.enemyBullets.length >= MAX_ENEMY_BULLETS) return;
+    const waveSpd = 1 + Math.min(0.42, (this.wave - 1) * 0.025);
+    const evSpd = this.activeEventId === 'bullet_storm' ? 1.3 : 1.0;
+    const m = waveSpd * evSpd;
+    this.enemyBullets.push({ x, y, vx: vx * m, vy: vy * m, r });
+  }
+
   firePlayerWeapons() {
     const ship = getShipById(this.activeShipId);
     const isOd = this.overdriveTimer > 0;
-    const dmgBase = 12 * ship.dmgMul * (1 + (this.upgrades.damage || 0) * 0.15) * (isOd ? 1.2 : 1);
+    const critChance = Math.min(0.5, (this.upgrades.crit || 0) * 0.05);
+    const isCrit = critChance > 0 && Math.random() < critChance;
     const pierce = Math.floor(Number(this.runPerks.pierce) || 0);
+    const ironBonus = this.activeEventId === 'iron_storm' && (pierce > 0 || this.player.weaponType === 'laser') ? 1.2 : 1.0;
+    const dmgBase = 12 * ship.dmgMul * (1 + (this.upgrades.damage || 0) * 0.15) * (isOd ? 1.2 : 1) * (isCrit ? 1.75 : 1) * ironBonus;
     const misMul = this.runPerks.missiles_x2 ? 2.0 : 1.0;
     const lv = this.player.weaponLv;
     const px = this.player.x;
@@ -641,19 +679,32 @@ export class StarWingGame {
         }
       }
 
-      // Drops: coins + powerups
-      const coinCount = e.type === 'boss' ? 9 : e.type === 'bonus' ? 3 : e.type === 'cruiser' ? 3 : e.type === 'asteroid' ? 2 : 1;
-      for (let c = 0; c < coinCount; c++) {
+      // Tighter 3-4x slower gold economy & rarer survival drops
+      this.runKills += 1;
+      const ev = this.activeEventId;
+      let coinDrops = 0;
+      let coinVal = 1;
+      if (e.type === 'boss') { coinDrops = 6; coinVal = 4; }
+      else if (e.type === 'cruiser') { coinDrops = 2; coinVal = 3; }
+      else if (e.type === 'bonus') { if (Math.random() < 0.45) { coinDrops = 1; coinVal = 2; } }
+      else if (e.type === 'asteroid') { if (Math.random() < 0.5) { coinDrops = 1; coinVal = 1 + Math.floor(Math.random() * 2); } }
+      else if (e.type === 'interceptor') { if (Math.random() < 0.45) { coinDrops = 1; coinVal = 2 + Math.floor(Math.random() * 2); } }
+      else { if (Math.random() < 0.28) { coinDrops = 1; coinVal = Math.random() < 0.4 ? 2 : 1; } }
+
+      for (let c = 0; c < coinDrops; c++) {
         this.drops.push({
           kind: 'coin',
+          val: coinVal,
           x: e.x + (Math.random() - 0.5) * 24,
           y: e.y + (Math.random() - 0.5) * 16,
           vy: 76 + Math.random() * 34,
         });
       }
-      const dropChance = e.type === 'boss' ? 1.0 : e.type === 'bonus' ? 0.14 : e.type === 'asteroid' ? 0.28 : e.type === 'cruiser' ? 0.35 : 0.08;
+      const dropChance = e.type === 'boss' ? 0.85 : e.type === 'cruiser' ? 0.22 : e.type === 'asteroid' ? 0.15 : e.type === 'bonus' ? 0.08 : 0.042;
       if (Math.random() < dropChance) {
-        const pool = ['spread', 'laser', 'missile', 'shield', 'heal', 'magnet', 'emp', 'wingman'];
+        const pool = ev === 'iron_storm'
+          ? ['spread', 'laser', 'missile', 'shield', 'magnet', 'wingman']
+          : ['spread', 'laser', 'missile', 'shield', 'heal', 'magnet', 'emp', 'wingman'];
         const pick = pool[Math.floor(Math.random() * pool.length)];
         this.drops.push({ kind: pick, x: e.x, y: e.y, vy: 82 });
       }
@@ -687,7 +738,9 @@ export class StarWingGame {
         this.cb.onRunEnd({
           victory: false,
           mode: this.mode,
+          eventId: this.activeEventId,
           wave: this.wave,
+          kills: this.runKills,
           score: Math.floor(this.score),
           coins: Math.floor(this.runCoins),
           canRevive: !this.revivedThisRun,
@@ -721,15 +774,23 @@ export class StarWingGame {
       if (this.comboTimer <= 0) this.combo = 0;
     }
 
-    // Player horizontal rail movement
+    // Full 2D flight (X & Y with normalized diagonal keyboard vector)
     const p = this.player;
-    const keyDir = (this.keys.right ? 1 : 0) - (this.keys.left ? 1 : 0);
-    if (keyDir !== 0) {
-      p.targetX = Math.max(24, Math.min(WORLD_W - 24, p.targetX + keyDir * 330 * dt));
+    let kx = (this.keys.right ? 1 : 0) - (this.keys.left ? 1 : 0);
+    let ky = (this.keys.down ? 1 : 0) - (this.keys.up ? 1 : 0);
+    if (kx !== 0 || ky !== 0) {
+      const len = Math.hypot(kx, ky);
+      if (len > 1) { kx /= len; ky /= len; }
+      p.targetX = Math.max(26, Math.min(WORLD_W - 26, p.targetX + kx * 330 * dt));
+      p.targetY = Math.max(PLAYER_MIN_Y, Math.min(PLAYER_MAX_Y, p.targetY + ky * 310 * dt));
     }
     const prevX = p.x;
+    const prevY = p.y;
     p.x += (p.targetX - p.x) * Math.min(1, dt * 18);
+    p.y += (p.targetY - p.y) * Math.min(1, dt * 18);
     p.bank = (p.x - prevX) * 0.04;
+    const dyFrame = prevY - p.y; // > 0 means flying forward (up)
+    p.thrustY += (Math.max(-1, Math.min(1, dyFrame * 0.25)) - p.thrustY) * Math.min(1, dt * 12);
     if (p.invuln > 0) p.invuln = Math.max(0, p.invuln - dt);
     if (p.magnetTimer > 0) p.magnetTimer = Math.max(0, p.magnetTimer - dt);
 
@@ -788,10 +849,11 @@ export class StarWingGame {
                 }
                 this.triggerShake(6, 0.2);
               } else {
-                const count = e.phase2 ? 7 : 5;
+                const extraFan = this.activeEventId === 'bullet_storm' ? 2 : 0;
+                const count = (e.phase2 ? 7 : 5) + extraFan;
                 for (let k = 0; k < count; k++) {
-                  const ang = Math.PI / 2 + ((k - (count - 1) / 2) * 0.24) + (arch === 'leviathan' ? Math.sin(e.spiralAngle) * 0.22 : 0);
-                  this.enemyBullets.push({ x: e.x, y: e.y + 24, vx: Math.cos(ang) * 235, vy: Math.sin(ang) * 235, r: 5 });
+                  const ang = Math.PI / 2 + ((k - (count - 1) / 2) * 0.22) + (arch === 'leviathan' ? Math.sin(e.spiralAngle) * 0.22 : 0);
+                  this.pushEnemyBullet(e.x, e.y + 24, Math.cos(ang) * 235, Math.sin(ang) * 235, 5);
                 }
                 e.spiralAngle += 0.9;
               }
@@ -824,7 +886,7 @@ export class StarWingGame {
                   const dx = p.x - (e.x + ox);
                   const dy = p.y - (e.y + 20);
                   const d = Math.hypot(dx, dy) || 1;
-                  this.enemyBullets.push({ x: e.x + ox, y: e.y + 20, vx: (dx / d) * 225, vy: (dy / d) * 225, r: 4.5 });
+                  this.pushEnemyBullet(e.x + ox, e.y + 20, (dx / d) * 230, (dy / d) * 230, 4.5);
                 }
                 e.telegraph = { kind: Math.random() < 0.42 ? 'laser' : 'fan', t: 0, dur: e.phase2 ? 0.78 : 0.92 };
               }
@@ -845,23 +907,34 @@ export class StarWingGame {
           e.y = e.targetY + Math.cos(this.time * 2 + e.targetX) * 8;
           e.shootCd -= dt;
           if (e.shootCd <= 0) {
-            e.shootCd = e.type === 'cruiser' ? 2.1 : 2.6 + Math.random() * 1.4;
+            const pace = Math.max(0.65, 1 - (this.wave - 1) * 0.02);
+            e.shootCd = (e.type === 'cruiser' ? 1.75 : 2.15 + Math.random() * 1.15) * pace;
             if (e.type === 'cruiser') {
-              for (const da of [-0.22, 0, 0.22]) {
-                this.enemyBullets.push({ x: e.x, y: e.y + 18, vx: Math.sin(da) * 195, vy: Math.cos(da) * 195, r: 4.5 });
+              const fan = this.activeEventId === 'bullet_storm' ? [-0.36, -0.18, 0, 0.18, 0.36] : [-0.24, 0, 0.24];
+              for (const da of fan) {
+                this.pushEnemyBullet(e.x, e.y + 18, Math.sin(da) * 205, Math.cos(da) * 205, 4.5);
+              }
+            } else if (e.type === 'interceptor' && (this.wave >= 3 || this.activeEventId === 'bullet_storm')) {
+              const dx = p.x - e.x;
+              const dy = p.y - e.y;
+              const baseAng = Math.atan2(dy, dx);
+              const offsets = this.activeEventId === 'bullet_storm' ? [-0.22, 0, 0.22] : [-0.14, 0.14];
+              for (const da of offsets) {
+                this.pushEnemyBullet(e.x, e.y + 14, Math.cos(baseAng + da) * 215, Math.sin(baseAng + da) * 215, 4);
               }
             } else {
               const dx = p.x - e.x;
               const dy = p.y - e.y;
               const d = Math.hypot(dx, dy) || 1;
-              this.enemyBullets.push({ x: e.x, y: e.y + 14, vx: (dx / d) * 205, vy: (dy / d) * 205, r: 4 });
+              this.pushEnemyBullet(e.x, e.y + 14, (dx / d) * 215, (dy / d) * 215, 4);
             }
           }
           if (e.type === 'scout') {
-            e.diveCd -= dt;
+            const diveRate = this.activeEventId === 'dive_swarm' ? 1.55 : 1.18;
+            e.diveCd -= dt * diveRate;
             if (e.diveCd <= 0) {
               e.state = 'dive_warn';
-              e.warnT = 0.42;
+              e.warnT = 0.36;
             }
           }
         } else if (e.state === 'dive_warn') {
@@ -871,8 +944,9 @@ export class StarWingGame {
             const dx = p.x - e.x;
             const dy = p.y - e.y;
             const d = Math.hypot(dx, dy) || 1;
-            e.vx = (dx / d) * 235;
-            e.vy = Math.max(190, (dy / d) * 245);
+            const dSpd = this.activeEventId === 'dive_swarm' ? 285 : 250;
+            e.vx = (dx / d) * dSpd;
+            e.vy = Math.max(205, (dy / d) * (dSpd + 10));
           }
         } else if (e.state === 'dive') {
           e.x += e.vx * dt;
@@ -964,7 +1038,8 @@ export class StarWingGame {
           eb.grazed = true;
           this.runGraze += 1;
           this.score += this.overdriveTimer > 0 ? 30 : 15;
-          const odAdd = this.runPerks.graze_master ? 18 : 9;
+          const evOdMul = this.activeEventId === 'bullet_storm' ? 2.0 : 1.0;
+          const odAdd = (this.runPerks.graze_master ? 18 : 9) * evOdMul;
           this.addOverdrive(odAdd);
           sound.graze();
           this.spawnParticles((p.x + eb.x) * 0.5, (p.y + eb.y) * 0.5, '#fef08a', 4);
@@ -986,11 +1061,11 @@ export class StarWingGame {
       if (lb.life <= 0) this.bossLasers.splice(i, 1);
     }
 
-    // Update drops (magnet + magnet_coins perk)
+    // Update drops (magnet + magnet_coins perk; Coin Magnet now x1.5 for 5s)
     const perkCoinMul = 1 + (this.runPerks.magnet_coins || 0) * 0.2;
     const perkMagMul = 1 + (this.runPerks.magnet_coins || 0) * 0.3;
-    const coinMult = (1 + (this.upgrades.coins || 0) * 0.15) * perkCoinMul * (p.magnetTimer > 0 ? 2 : 1);
-    const magDist = (p.magnetTimer > 0 ? 190 : 76) * perkMagMul;
+    const coinMult = (1 + (this.upgrades.coins || 0) * 0.12) * perkCoinMul * (p.magnetTimer > 0 ? 1.5 : 1);
+    const magDist = (p.magnetTimer > 0 ? 180 : 72) * perkMagMul;
     for (let i = this.drops.length - 1; i >= 0; i--) {
       const d = this.drops[i];
       const dx = p.x - d.x;
@@ -1004,7 +1079,7 @@ export class StarWingGame {
       }
       if (dist < 24) {
         if (d.kind === 'coin') {
-          this.runCoins += Math.max(1, Math.round(4 * coinMult));
+          this.runCoins += Math.max(1, Math.round((d.val || 1) * coinMult));
           sound.coin();
         } else {
           this.applyDrop(d.kind);
@@ -1040,10 +1115,10 @@ export class StarWingGame {
     // Wave clear check
     if (this.pendingSpawns.length === 0 && this.enemies.length === 0 && this.state === 'playing') {
       const perkCoinMul = 1 + (this.runPerks.magnet_coins || 0) * 0.2;
-      let reward = Math.round(this.wavePlan.rewardCoins * (1 + (this.upgrades.coins || 0) * 0.15) * perkCoinMul);
+      let reward = Math.round(this.wavePlan.rewardCoins * (1 + (this.upgrades.coins || 0) * 0.12) * perkCoinMul);
       const isPerfectBonus = Boolean(this.wavePlan.isBonus && this.bonusTotal > 0 && this.bonusKilled >= this.bonusTotal);
       if (isPerfectBonus) {
-        reward += 80;
+        reward += BONUS_PERFECT_COINS;
         sound.perfect();
         if (this.cb.onBanner) this.cb.onBanner(t('bonusPerfect'), 'bonus');
         if (this.cb.onMedalEvent) this.cb.onMedalEvent('perfect_wave');
@@ -1058,7 +1133,9 @@ export class StarWingGame {
       this.cb.onRunEnd({
         victory: true,
         mode: this.mode,
+        eventId: this.activeEventId,
         wave: this.wave,
+        kills: this.runKills,
         score: Math.floor(this.score),
         coins: Math.floor(this.runCoins),
         canRevive: false,
@@ -1087,7 +1164,7 @@ export class StarWingGame {
     } else if (kind === 'heal') {
       p.hp = Math.min(p.maxHp, p.hp + 1);
     } else if (kind === 'magnet') {
-      p.magnetTimer = 8.0;
+      p.magnetTimer = 5.0;
     } else if (kind === 'emp') {
       this.empCharges = Math.min(3, this.empCharges + 1);
     }

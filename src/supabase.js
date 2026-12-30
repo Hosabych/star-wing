@@ -156,8 +156,16 @@ export async function saveStarWingCloudState(progress) {
       ships: Array.isArray(progress.ships) ? progress.ships : ['viper'],
       activeShip: progress.activeShip || 'viper',
       adShipProgress: Math.max(0, Math.floor(Number(progress.adShipProgress) || 0)),
+      adShipTwinProgress: Math.max(0, Math.floor(Number(progress.adShipTwinProgress) || 0)),
+      adUpgradeProgress: progress.adUpgradeProgress || {},
+      adUpgradeDay: String(progress.adUpgradeDay || ''),
+      adUpgradeDailyUsed: Math.max(0, Math.floor(Number(progress.adUpgradeDailyUsed) || 0)),
       dailyLastDay: String(progress.dailyLastDay || ''),
       dailyCompleted: Math.max(0, Math.floor(Number(progress.dailyCompleted) || 0)),
+      weeklyEventId: String(progress.weeklyEventId || ''),
+      weeklyEventKills: Math.max(0, Math.floor(Number(progress.weeklyEventKills) || 0)),
+      weeklyEventBestWave: Math.max(0, Math.floor(Number(progress.weeklyEventBestWave) || 0)),
+      weeklyEventClaims: Array.isArray(progress.weeklyEventClaims) ? progress.weeklyEventClaims.slice(0, 6) : [],
       medals: Array.isArray(progress.medals) ? progress.medals.slice(0, 24) : [],
       totalGraze: Math.max(0, Math.floor(Number(progress.totalGraze) || 0)),
       bossesKilled: Math.max(0, Math.floor(Number(progress.bossesKilled) || 0)),
@@ -192,7 +200,7 @@ export function mergeCloudProgress(local, cloud) {
   if (!cloud || typeof cloud !== 'object') return local;
   const mergedUpgrades = { ...(local.upgrades || {}) };
   if (cloud.upgrades && typeof cloud.upgrades === 'object') {
-    for (const k of ['damage', 'firerate', 'hull', 'coins']) {
+    for (const k of ['damage', 'firerate', 'hull', 'coins', 'crit']) {
       mergedUpgrades[k] = Math.max(
         Math.floor(Number(mergedUpgrades[k]) || 0),
         Math.floor(Number(cloud.upgrades[k]) || 0)
@@ -204,7 +212,50 @@ export function mergeCloudProgress(local, cloud) {
     Math.floor(Number(local.adShipProgress) || 0),
     Math.floor(Number(cloud.adShipProgress) || 0)
   );
+  const adShipTwinProgress = Math.max(
+    Math.floor(Number(local.adShipTwinProgress) || 0),
+    Math.floor(Number(cloud.adShipTwinProgress) || 0)
+  );
+  if (adShipTwinProgress >= 3) shipSet.add('twinfang');
   if (adShipProgress >= 5) shipSet.add('nova');
+
+  const mergedAdUp = { ...(local.adUpgradeProgress || {}) };
+  if (cloud.adUpgradeProgress && typeof cloud.adUpgradeProgress === 'object') {
+    for (const k of ['damage', 'firerate', 'hull', 'coins', 'crit']) {
+      mergedAdUp[k] = Math.max(
+        Math.floor(Number(mergedAdUp[k]) || 0),
+        Math.floor(Number(cloud.adUpgradeProgress[k]) || 0)
+      );
+    }
+  }
+  const today = getUtcDayId();
+  const lAdDay = String(local.adUpgradeDay || '');
+  const cAdDay = String(cloud.adUpgradeDay || '');
+  const adUpgradeDailyUsed = Math.max(
+    lAdDay === today ? Math.floor(Number(local.adUpgradeDailyUsed) || 0) : 0,
+    cAdDay === today ? Math.floor(Number(cloud.adUpgradeDailyUsed) || 0) : 0
+  );
+
+  // Weekly event safe merge (same weekId merges with Math.max + union; newer weekId wins)
+  const lWid = String(local.weeklyEventId || '');
+  const cWid = String(cloud.weeklyEventId || '');
+  let weeklyEventId = lWid >= cWid ? lWid : cWid;
+  let weeklyEventKills = 0;
+  let weeklyEventBestWave = 0;
+  let weeklyEventClaims = [];
+  if (weeklyEventId && lWid === weeklyEventId && cWid === weeklyEventId) {
+    weeklyEventKills = Math.max(Math.floor(Number(local.weeklyEventKills) || 0), Math.floor(Number(cloud.weeklyEventKills) || 0));
+    weeklyEventBestWave = Math.max(Math.floor(Number(local.weeklyEventBestWave) || 0), Math.floor(Number(cloud.weeklyEventBestWave) || 0));
+    weeklyEventClaims = Array.from(new Set([...(local.weeklyEventClaims || []), ...(cloud.weeklyEventClaims || [])]));
+  } else if (weeklyEventId && lWid === weeklyEventId) {
+    weeklyEventKills = Math.floor(Number(local.weeklyEventKills) || 0);
+    weeklyEventBestWave = Math.floor(Number(local.weeklyEventBestWave) || 0);
+    weeklyEventClaims = Array.isArray(local.weeklyEventClaims) ? [...local.weeklyEventClaims] : [];
+  } else if (weeklyEventId && cWid === weeklyEventId) {
+    weeklyEventKills = Math.floor(Number(cloud.weeklyEventKills) || 0);
+    weeklyEventBestWave = Math.floor(Number(cloud.weeklyEventBestWave) || 0);
+    weeklyEventClaims = Array.isArray(cloud.weeklyEventClaims) ? [...cloud.weeklyEventClaims] : [];
+  }
   const maxWave = Math.max(Math.floor(Number(local.maxWave) || 0), Math.floor(Number(cloud.maxWave) || 0));
   const endlessBestWave = Math.max(Math.floor(Number(local.endlessBestWave) || 0), Math.floor(Number(cloud.endlessBestWave) || 0));
   const bestScore = Math.max(Math.floor(Number(local.bestScore) || 0), Math.floor(Number(cloud.bestScore) || 0));
@@ -233,8 +284,16 @@ export function mergeCloudProgress(local, cloud) {
     ships,
     activeShip,
     adShipProgress,
+    adShipTwinProgress,
+    adUpgradeProgress: mergedAdUp,
+    adUpgradeDay: today,
+    adUpgradeDailyUsed,
     dailyLastDay,
     dailyCompleted,
+    weeklyEventId,
+    weeklyEventKills,
+    weeklyEventBestWave,
+    weeklyEventClaims,
     medals: Array.from(medalSet),
     totalGraze: Math.max(Math.floor(Number(local.totalGraze) || 0), Math.floor(Number(cloud.totalGraze) || 0)),
     bossesKilled: Math.max(Math.floor(Number(local.bossesKilled) || 0), Math.floor(Number(cloud.bossesKilled) || 0)),

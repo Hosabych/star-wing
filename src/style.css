@@ -870,3 +870,109 @@ html, body {
   background: rgba(74, 222, 128, 0.16);
   color: var(--ok);
 }
+
+/* Star Wing 3.0: Weekly Event Banner/Modal & Hangar Gold+AD Dual Buttons */
+.event-banner-btn {
+  width: 100%;
+  background: var(--surface-2);
+  border: 1px solid rgba(245, 185, 59, 0.45);
+  border-radius: 12px;
+  padding: 9px 11px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+}
+.event-banner-btn:active { transform: translateY(1px); }
+.ev-b-left {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ev-b-tag, .ev-modal-tag {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--accent);
+}
+.ev-b-name {
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ev-b-timer {
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: var(--surface-3);
+  border: 1px solid var(--border-strong);
+  color: var(--muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.ev-modal-desc {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+.ev-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.event-milestones {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.milestone-row {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 9px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.milestone-row.ready { border-color: rgba(245, 185, 59, 0.55); }
+.milestone-row.claimed { border-color: rgba(74, 222, 128, 0.35); opacity: 0.85; }
+.ms-btns {
+  display: flex;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.hangar-ad-cap {
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--muted);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.hi-actions-row {
+  display: flex;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.hi-actions-row .mini-cta {
+  min-width: 66px;
+  padding: 0 7px;
+  font-size: 11.5px;
+}
